@@ -1177,6 +1177,47 @@ class PublicSiteServerTest {
         }
     }
 
+    @Test
+    void xiangqiSpecialRuleErrorsAndCheckmateStateFlowThroughPublicHttpApis() throws Exception {
+        OnlineStore store = newStore();
+        PublicSiteServer server = new PublicSiteServer(store);
+        int port = findFreePort();
+        try {
+            server.start("127.0.0.1", port);
+            HttpClient client = HttpClient.newHttpClient();
+            String suffix = String.valueOf(Instant.now().toEpochMilli());
+            HttpResponse<String> reg = client.send(postRequest(port, "/online/api/auth/register",
+                "{\"username\":\"xq_http_" + suffix + "\",\"password\":\"Passw0rd123!\"}", ""), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, reg.statusCode());
+            String cookie = reg.headers().firstValue("Set-Cookie").orElse("").split(";", 2)[0];
+
+            // Practice game with checkmate FEN and special rule checks
+            String fen = "4k4/1R7/R8/9/9/4p4/9/4p4/4N4/4K4 w - - 0 1";
+            HttpResponse<String> created = client.send(postRequest(port, "/online/api/learn/practice-games",
+                "{\"gameType\":\"XIANGQI\",\"difficulty\":\"EASY\",\"humanFirst\":true,\"preferredEngine\":\"BUILTIN\",\"initialFen\":\"" + fen + "\"}",
+                cookie), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, created.statusCode());
+            String gameId = extract(created.body(), "gameId");
+
+            // Red knight at (8,4) blocked by black pawn at (7,3) -> moving to (6,3) triggers 蹩马腿
+            HttpResponse<String> blockedHorse = client.send(postRequest(port, "/online/api/learn/practice-games/" + gameId + "/move",
+                "{\"fromRow\":8,\"fromCol\":4,\"toRow\":6,\"toCol\":3}", cookie), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, blockedHorse.statusCode());
+            assertTrue(blockedHorse.body().contains("蹩马腿"), blockedHorse.body());
+
+            // Deliver checkmate: Red rook (2,0) -> (0,0)
+            HttpResponse<String> mate = client.send(postRequest(port, "/online/api/learn/practice-games/" + gameId + "/move",
+                "{\"fromRow\":2,\"fromCol\":0,\"toRow\":0,\"toCol\":0}", cookie), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, mate.statusCode());
+            assertTrue(mate.body().contains("\"status\":\"FINISHED\""), mate.body());
+            assertTrue(mate.body().contains("\"winnerSide\":\"RED\""), mate.body());
+            assertTrue(mate.body().contains("\"terminationReason\":\"CHECKMATE\""), mate.body());
+            assertTrue(mate.body().contains("\"checkTactic\":\"绝杀\""), mate.body());
+        } finally {
+            server.stop();
+        }
+    }
+
     private HttpRequest headRequest(int port, String path) {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .method("HEAD", HttpRequest.BodyPublishers.noBody())

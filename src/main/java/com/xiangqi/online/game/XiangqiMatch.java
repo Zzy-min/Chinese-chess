@@ -15,6 +15,7 @@ public class XiangqiMatch implements OnlineMatchEngine {
     private final MatchPlayer red;
     private final MatchPlayer black;
     private final Board board;
+    private final PieceColor initialTurn;
     private final GameClock gameClock;
     private long stateId;
 
@@ -30,6 +31,7 @@ public class XiangqiMatch implements OnlineMatchEngine {
         this.red = red;
         this.black = black;
         this.board = initialBoard == null ? new Board() : new Board(initialBoard);
+        this.initialTurn = this.board.getCurrentTurn();
         this.gameClock = new GameClock(initialTimeSeconds, clock == null ? Clock.systemUTC() : clock);
         this.gameClock.start(this.board.getCurrentTurn());
         this.stateId = 0L;
@@ -66,6 +68,12 @@ public class XiangqiMatch implements OnlineMatchEngine {
     }
 
     public MatchEvent previewMove(String actorUserId, XiangqiMoveInput input) {
+        if (gameClock.isFlagged()) {
+            return MatchEvent.rejected(timeoutMessage());
+        }
+        if (board.isGameOver()) {
+            return MatchEvent.rejected("game already finished");
+        }
         PlayerSide expected = currentTurn();
         if (expected == PlayerSide.RED && !red.userId().equals(actorUserId)) {
             return MatchEvent.rejected("not your turn");
@@ -151,6 +159,30 @@ public class XiangqiMatch implements OnlineMatchEngine {
     }
 
     @Override
+    public String terminationReason() {
+        if (gameClock.isFlagged()) {
+            return "TIMEOUT";
+        }
+        PieceColor currentColor = board.getCurrentTurn();
+        if (board.isCheckmate(currentColor)) {
+            return "CHECKMATE";
+        }
+        if (board.isStalemate(currentColor)) {
+            return "STALEMATE";
+        }
+        if (board.findGeneral(PieceColor.RED) == null || board.findGeneral(PieceColor.BLACK) == null) {
+            return "CHECKMATE";
+        }
+        if (board.isThreefoldRepetition()) {
+            return "REPETITION";
+        }
+        if (board.isNoCaptureDraw()) {
+            return "DRAW";
+        }
+        return "";
+    }
+
+    @Override
     public String inCheckSide() {
         PieceColor currentSide = board.getCurrentTurn();
         return board.isInCheck(currentSide) ? currentSide.name() : "";
@@ -177,9 +209,10 @@ public class XiangqiMatch implements OnlineMatchEngine {
         for (int i = 0; i < history.size(); i++) {
             Move move = history.get(i);
             Piece piece = board.getBoardAtMove(i + 1).getPiece(move.getToRow(), move.getToCol());
+            PieceColor moveSide = (i % 2 == 0) ? initialTurn : initialTurn.opposite();
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("index", i + 1);
-            item.put("side", i % 2 == 0 ? "RED" : "BLACK");
+            item.put("side", moveSide.name());
             item.put("notation", displayNotation(piece, move));
             item.put("fromRow", move.getFromRow());
             item.put("fromCol", move.getFromCol());

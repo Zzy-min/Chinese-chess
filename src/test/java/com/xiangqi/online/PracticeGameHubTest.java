@@ -286,6 +286,44 @@ class PracticeGameHubTest {
         assertTrue(error.getMessage().contains("invalid initial FEN"));
     }
 
+    @Test
+    void blackFirstFenPracticeRecordsSidesCorrectlySupportsUndoAndEndsWithCheckmateReason() throws Exception {
+        OnlineStore store = newStore();
+        PracticeGameHub hub = new PracticeGameHub(store);
+        AuthUser user = new AuthUser("u-fen-black", "fen-black-user");
+        // Black general at (0,4), Black pawns at (3,0)&(4,4), Red rook at (6,1), Red shuai at (9,4), Black to move
+        String blackFirstFen = "4k4/9/9/p8/4p4/9/1R7/9/9/4K4 b - - 0 1";
+        Map<String, Object> created = hub.createGame(user, new CreatePracticeGameRequest(
+            GameType.XIANGQI, "EASY", false, "BUILTIN", blackFirstFen));
+        String gameId = asString(created.get("gameId"));
+
+        Map<String, Object> moved = hub.applyMove(gameId, user, Map.of("fromRow", 0, "fromCol", 4, "toRow", 0, "toCol", 3));
+        assertEquals("BLACK", asMap(firstMove(moved).get("payload")).get("side"));
+        assertEquals("BLACK", firstMove(moved).get("side"));
+        assertEquals(2, asHistoryBoards(moved.get("historyBoards")).size());
+
+        Map<String, Object> afterAi = waitUntil(() -> hub.gameSnapshotById(gameId, user), snapshot ->
+            Boolean.FALSE.equals(snapshot.get("aiPending")) && Integer.valueOf(2).equals(snapshot.get("moveCount"))
+        );
+        assertEquals("RED", lastMove(afterAi).get("side"));
+
+        Map<String, Object> undone = hub.undo(gameId, user);
+        assertEquals(0, undone.get("moveCount"));
+        assertEquals("BLACK", undone.get("currentTurn"));
+
+        // Checkmate terminationReason in practice
+        String mateFen = "4k4/1R7/R8/9/9/4p4/9/9/9/4K4 w - - 0 1";
+        Map<String, Object> mateGame = hub.createGame(user, new CreatePracticeGameRequest(
+            GameType.XIANGQI, "EASY", true, "BUILTIN", mateFen));
+        String mateId = asString(mateGame.get("gameId"));
+        Map<String, Object> finished = hub.applyMove(mateId, user, Map.of("fromRow", 2, "fromCol", 0, "toRow", 0, "toCol", 0));
+        assertEquals("FINISHED", finished.get("status"));
+        assertEquals("", finished.get("currentTurn"));
+        assertEquals("RED", finished.get("winnerSide"));
+        assertEquals("CHECKMATE", finished.get("terminationReason"));
+        assertEquals("绝杀", finished.get("checkTactic"));
+    }
+
     private OnlineStore newStore() throws Exception {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");

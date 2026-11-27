@@ -20,6 +20,10 @@ public interface OnlineMatchEngine {
 
     String resultText();
 
+    default String terminationReason() {
+        return finished() ? "GAME_OVER" : "";
+    }
+
     List<Map<String, Object>> moves();
 
     default String inCheckSide() {

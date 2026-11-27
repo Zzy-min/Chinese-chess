@@ -101,4 +101,90 @@ class XiangqiMatchTest {
         assertFalse(generalsFacing.accepted());
         assertTrue(generalsFacing.message().contains("将帅照面"), generalsFacing.message());
     }
+
+    @Test
+    void reportsCheckmateStalemateRepetitionAndBlackFirstFenMoveSides() {
+        // 1. Checkmate
+        Board mateBoard = new Board();
+        clearBoard(mateBoard);
+        mateBoard.setPiece(0, 4, new Piece(PieceType.JIANG, PieceColor.BLACK, 0, 4));
+        mateBoard.setPiece(9, 4, new Piece(PieceType.SHUAI, PieceColor.RED, 9, 4));
+        mateBoard.setPiece(1, 1, new Piece(PieceType.CHE_RED, PieceColor.RED, 1, 1));
+        mateBoard.setPiece(2, 0, new Piece(PieceType.CHE_RED, PieceColor.RED, 2, 0));
+        mateBoard.setPiece(5, 4, new Piece(PieceType.ZU, PieceColor.BLACK, 5, 4));
+        XiangqiMatch mateMatch = new XiangqiMatch(
+            new MatchPlayer("u-red", "red", PlayerSide.RED),
+            new MatchPlayer("u-black", "black", PlayerSide.BLACK),
+            mateBoard
+        );
+        assertTrue(mateMatch.applyMove("u-red", new XiangqiMoveInput(2, 0, 0, 0)).accepted());
+        assertTrue(mateMatch.finished());
+        assertEquals("RED", mateMatch.winnerSide());
+        assertEquals("CHECKMATE", mateMatch.terminationReason());
+        assertEquals("绝杀", mateMatch.checkTactic());
+        assertTrue(mateMatch.resultText().contains("将死"));
+
+        // 2. Stalemate (困毙)
+        Board staleBoard = new Board();
+        clearBoard(staleBoard);
+        staleBoard.setPiece(0, 4, new Piece(PieceType.JIANG, PieceColor.BLACK, 0, 4));
+        staleBoard.setPiece(9, 3, new Piece(PieceType.SHUAI, PieceColor.RED, 9, 3));
+        staleBoard.setPiece(2, 5, new Piece(PieceType.CHE_RED, PieceColor.RED, 2, 5));
+        staleBoard.setPiece(1, 0, new Piece(PieceType.CHE_RED, PieceColor.RED, 1, 0));
+        XiangqiMatch staleMatch = new XiangqiMatch(
+            new MatchPlayer("u-red", "red", PlayerSide.RED),
+            new MatchPlayer("u-black", "black", PlayerSide.BLACK),
+            staleBoard
+        );
+        assertTrue(staleMatch.applyMove("u-red", new XiangqiMoveInput(1, 0, 1, 1)).accepted());
+        assertTrue(staleMatch.finished());
+        assertEquals("RED", staleMatch.winnerSide());
+        assertEquals("STALEMATE", staleMatch.terminationReason());
+        assertEquals("", staleMatch.inCheckSide());
+        assertTrue(staleMatch.resultText().contains("困毙"));
+
+        // 3. Threefold repetition draw
+        Board repBoard = new Board();
+        clearBoard(repBoard);
+        repBoard.setPiece(0, 4, new Piece(PieceType.JIANG, PieceColor.BLACK, 0, 4));
+        repBoard.setPiece(9, 4, new Piece(PieceType.SHUAI, PieceColor.RED, 9, 4));
+        repBoard.setPiece(5, 4, new Piece(PieceType.ZU, PieceColor.BLACK, 5, 4));
+        repBoard.setPiece(8, 0, new Piece(PieceType.CHE_RED, PieceColor.RED, 8, 0));
+        repBoard.setPiece(1, 8, new Piece(PieceType.CHE, PieceColor.BLACK, 1, 8));
+        XiangqiMatch repMatch = new XiangqiMatch(
+            new MatchPlayer("u-red", "red", PlayerSide.RED),
+            new MatchPlayer("u-black", "black", PlayerSide.BLACK),
+            repBoard
+        );
+        for (int i = 0; i < 2; i++) {
+            assertTrue(repMatch.applyMove("u-red", new XiangqiMoveInput(8, 0, 8, 1)).accepted());
+            assertTrue(repMatch.applyMove("u-black", new XiangqiMoveInput(1, 8, 1, 7)).accepted());
+            assertTrue(repMatch.applyMove("u-red", new XiangqiMoveInput(8, 1, 8, 0)).accepted());
+            assertTrue(repMatch.applyMove("u-black", new XiangqiMoveInput(1, 7, 1, 8)).accepted());
+        }
+        assertTrue(repMatch.finished());
+        assertEquals("", repMatch.winnerSide());
+        assertEquals("REPETITION", repMatch.terminationReason());
+        assertFalse(repMatch.applyMove("u-red", new XiangqiMoveInput(8, 0, 8, 2)).accepted());
+
+        // 4. Black-to-move initial board preserves BLACK as move #1 side
+        Board blackFirst = com.xiangqi.online.practice.XiangqiFenParser.parse("4k4/9/9/9/9/4R4/9/9/9/4K4 b - - 0 1");
+        XiangqiMatch blackFirstMatch = new XiangqiMatch(
+            new MatchPlayer("u-red", "red", PlayerSide.RED),
+            new MatchPlayer("u-black", "black", PlayerSide.BLACK),
+            blackFirst
+        );
+        assertTrue(blackFirstMatch.applyMove("u-black", new XiangqiMoveInput(0, 4, 0, 3)).accepted());
+        assertTrue(blackFirstMatch.applyMove("u-red", new XiangqiMoveInput(5, 4, 5, 3)).accepted());
+        assertEquals("BLACK", blackFirstMatch.moves().get(0).get("side"));
+        assertEquals("RED", blackFirstMatch.moves().get(1).get("side"));
+    }
+
+    private void clearBoard(Board board) {
+        for (int row = 0; row < Board.ROWS; row++) {
+            for (int col = 0; col < Board.COLS; col++) {
+                board.setPiece(row, col, null);
+            }
+        }
+    }
 }

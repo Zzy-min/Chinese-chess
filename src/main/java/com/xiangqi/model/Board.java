@@ -11,10 +11,12 @@ import java.util.Map;
 public class Board {
     public static final int ROWS = 10;
     public static final int COLS = 9;
+    public static final int NO_CAPTURE_DRAW_HALF_MOVES = 120;
 
     private Piece[][] board;
     private PieceColor currentTurn;
     private int moveCount;
+    private int noCaptureHalfMoves;
     private List<Move> moveHistory;
     private long zobristHash;
     private final Map<Long, Integer> positionCounts = new HashMap<>();
@@ -23,17 +25,17 @@ public class Board {
         board = new Piece[ROWS][COLS];
         currentTurn = PieceColor.RED;
         moveCount = 0;
+        noCaptureHalfMoves = 0;
         moveHistory = new ArrayList<>();
         initializeBoard();
-        zobristHash = Zobrist.compute(this);
-        positionCounts.put(zobristHash, 1);
     }
 
     public Board(Board other) {
         this.board = new Piece[ROWS][COLS];
         this.currentTurn = other.currentTurn;
         this.moveCount = other.moveCount;
-        this.moveHistory = new ArrayList<>(other.moveHistory);
+        this.noCaptureHalfMoves = other.noCaptureHalfMoves;
+        this.moveHistory = copyMoveHistory(other.moveHistory);
         this.zobristHash = other.zobristHash;
         this.positionCounts.putAll(other.positionCounts);
         for (int row = 0; row < ROWS; row++) {
@@ -47,6 +49,13 @@ public class Board {
     }
 
     public void initializeBoard() {
+        for (int row = 0; row < ROWS; row++) {
+            for (int col = 0; col < COLS; col++) {
+                board[row][col] = null;
+            }
+        }
+        currentTurn = PieceColor.RED;
+
         // 初始化黑方棋子 (上方)
         board[0][0] = new Piece(PieceType.CHE, PieceColor.BLACK, 0, 0);
         board[0][1] = new Piece(PieceType.MA, PieceColor.BLACK, 0, 1);
@@ -80,7 +89,9 @@ public class Board {
         }
 
         moveCount = 0;
+        noCaptureHalfMoves = 0;
         moveHistory.clear();
+        recomputePositionState();
     }
 
     public Piece getPiece(int row, int col) {
@@ -92,6 +103,13 @@ public class Board {
 
     public void setPiece(int row, int col, Piece piece) {
         if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
+            setCellInternal(row, col, piece);
+            recomputePositionState();
+        }
+    }
+
+    private void setCellInternal(int row, int col, Piece piece) {
+        if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
             if (piece != null) {
                 piece.setPosition(row, col);
             }
@@ -99,12 +117,25 @@ public class Board {
         }
     }
 
+    private void recomputePositionState() {
+        zobristHash = Zobrist.compute(this);
+        if (moveHistory.isEmpty()) {
+            positionCounts.clear();
+            positionCounts.put(zobristHash, 1);
+            noCaptureHalfMoves = 0;
+        }
+    }
+
     public synchronized void movePiece(Move move) {
         Piece piece = board[move.getFromRow()][move.getFromCol()];
+        if (piece == null) {
+            throw new IllegalArgumentException("illegal move");
+        }
         Piece captured = board[move.getToRow()][move.getToCol()];
 
-        // 记录走子前的 Zobrist hash
+        // 记录走子前的 Zobrist hash 与无吃子步数
         move.setHashBefore(zobristHash);
+        move.setNoCaptureHalfMovesBefore(noCaptureHalfMoves);
 
         // 设置被吃掉的棋子
         move.setCapturedPiece(captured);
@@ -113,13 +144,16 @@ public class Board {
         if (captured != null) {
             zobristHash = Zobrist.remove(zobristHash, captured, move.getToRow(), move.getToCol());
             move.setCapture();
+            noCaptureHalfMoves = 0;
+        } else {
+            noCaptureHalfMoves++;
         }
 
         // 更新 Zobrist 哈希：移动棋子
         zobristHash = Zobrist.move(zobristHash, piece, move.getFromRow(), move.getFromCol(), move.getToRow(), move.getToCol());
 
-        setPiece(move.getToRow(), move.getToCol(), piece);
-        setPiece(move.getFromRow(), move.getFromCol(), null);
+        setCellInternal(move.getToRow(), move.getToCol(), piece);
+        setCellInternal(move.getFromRow(), move.getFromCol(), null);
 
         // 切换走棋方
         zobristHash = Zobrist.flipTurn(zobristHash);
@@ -142,6 +176,7 @@ public class Board {
 
         Move lastMove = moveHistory.remove(moveHistory.size() - 1);
         moveCount--;
+        noCaptureHalfMoves = lastMove.getNoCaptureHalfMovesBefore();
 
         // 移除当前局面计数
         positionCounts.merge(zobristHash, -1, Integer::sum);
@@ -151,13 +186,13 @@ public class Board {
 
         // 将棋子移回原位
         Piece piece = board[lastMove.getToRow()][lastMove.getToCol()];
-        setPiece(lastMove.getFromRow(), lastMove.getFromCol(), piece);
+        setCellInternal(lastMove.getFromRow(), lastMove.getFromCol(), piece);
 
         // 恢复被吃的棋子
         if (lastMove.getCapturedPiece() != null) {
-            setPiece(lastMove.getToRow(), lastMove.getToCol(), lastMove.getCapturedPiece());
+            setCellInternal(lastMove.getToRow(), lastMove.getToCol(), lastMove.getCapturedPiece());
         } else {
-            setPiece(lastMove.getToRow(), lastMove.getToCol(), null);
+            setCellInternal(lastMove.getToRow(), lastMove.getToCol(), null);
         }
 
         // 切换回上一步的回合
@@ -266,7 +301,48 @@ public class Board {
             return "触发「不能送将」规则：走此步后己方将帅将被将军";
         }
 
+        // 检查是否触犯连续长将同一局面（第3次重复且为单方长将）
+        if (testBoard.isInCheck(piece.getColor().opposite())) {
+            long nextHash = computeHashAfterMove(move, piece, captured);
+            if (positionCounts.getOrDefault(nextHash, 0) >= 2 && isPerpetualCheckOnCycle(piece.getColor(), nextHash)) {
+                return "触发「禁止长将」规则：不允许连续长将同一局面，请变着";
+            }
+        }
+
         return "";
+    }
+
+    private long computeHashAfterMove(Move move, Piece piece, Piece captured) {
+        long nextHash = zobristHash;
+        if (captured != null) {
+            nextHash = Zobrist.remove(nextHash, captured, move.getToRow(), move.getToCol());
+        }
+        nextHash = Zobrist.move(nextHash, piece, move.getFromRow(), move.getFromCol(), move.getToRow(), move.getToCol());
+        return Zobrist.flipTurn(nextHash);
+    }
+
+    private boolean isPerpetualCheckOnCycle(PieceColor attackerColor, long targetHash) {
+        PieceColor defenderColor = attackerColor.opposite();
+        Board probe = new Board(this);
+        int attackerMovesInCycle = 0;
+        boolean defenderAlwaysChecked = true;
+        while (probe.canUndo()) {
+            if (probe.getCurrentTurn() == attackerColor) {
+                if (!probe.isInCheck(attackerColor)) {
+                    defenderAlwaysChecked = false;
+                }
+            } else {
+                if (!probe.isInCheck(defenderColor)) {
+                    return false;
+                }
+                attackerMovesInCycle++;
+            }
+            probe.undoMove();
+            if (probe.getZobristHash() == targetHash && attackerMovesInCycle >= 1) {
+                return !defenderAlwaysChecked;
+            }
+        }
+        return false;
     }
 
     private String getIllegalPieceMoveReason(Piece piece, int toRow, int toCol) {
@@ -328,6 +404,11 @@ public class Board {
             }
             case JIANG:
             case SHUAI: {
+                Piece target = board[toRow][toCol];
+                if (target != null && target.getType().isGeneral()
+                        && fromCol == toCol && countPiecesBetween(fromRow, fromCol, toRow, toCol) == 0) {
+                    return "触发「将帅照面」规则：两方将帅不可在同一直线上直接面对";
+                }
                 int dRow = Math.abs(toRow - fromRow);
                 int dCol = Math.abs(toCol - fromCol);
                 if (dRow + dCol != 1) {
@@ -623,7 +704,7 @@ public class Board {
         return piecesBetween == 0;
     }
 
-    private Piece findGeneral(PieceColor color) {
+    public Piece findGeneral(PieceColor color) {
         for (int row = 0; row < ROWS; row++) {
             for (int col = 0; col < COLS; col++) {
                 Piece piece = board[row][col];
@@ -651,7 +732,7 @@ public class Board {
             }
         }
 
-        return false;
+        return areGeneralsFacing();
     }
 
     // 获取某方所有可能的移动（用于检查将军）
@@ -735,10 +816,19 @@ public class Board {
 
     public void setCurrentTurn(PieceColor color) {
         this.currentTurn = color;
+        recomputePositionState();
     }
 
     public int getMoveCount() {
         return moveCount;
+    }
+
+    public int getNoCaptureHalfMoves() {
+        return noCaptureHalfMoves;
+    }
+
+    public boolean isNoCaptureDraw() {
+        return noCaptureHalfMoves >= NO_CAPTURE_DRAW_HALF_MOVES;
     }
 
     public List<Move> getMoveHistory() {
@@ -764,6 +854,11 @@ public class Board {
 
         // 检查将/帅是否被吃
         if (findGeneral(PieceColor.RED) == null || findGeneral(PieceColor.BLACK) == null) {
+            return true;
+        }
+
+        // 三次重复局面或连续 60 回合无吃子（自然限着）
+        if (isThreefoldRepetition() || isNoCaptureDraw()) {
             return true;
         }
 
@@ -810,6 +905,14 @@ public class Board {
         }
         if (findGeneral(PieceColor.BLACK) == null) {
             return "黑将被吃！红方获胜";
+        }
+
+        if (isThreefoldRepetition()) {
+            return "三次重复局面，双方和棋";
+        }
+
+        if (isNoCaptureDraw()) {
+            return "连续60回合无吃子，双方和棋";
         }
 
         return "";

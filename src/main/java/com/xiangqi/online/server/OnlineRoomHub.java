@@ -294,16 +294,18 @@ public final class OnlineRoomHub {
             }
             List<Map<String, Object>> moves = game.engine.moves();
             Map<String, Object> lastMove = moves.isEmpty() ? Collections.<String, Object>emptyMap() : moves.get(moves.size() - 1);
-            game.status = game.engine.finished() ? "FINISHED" : "PLAYING";
-            game.currentTurn = game.engine.currentTurnKey();
+            boolean finished = game.engine.finished();
+            game.status = finished ? "FINISHED" : "PLAYING";
+            game.currentTurn = finished ? "" : game.engine.currentTurnKey();
             game.winnerSide = game.engine.winnerSide();
             game.resultText = game.engine.resultText();
+            game.terminationReason = finished ? game.engine.terminationReason() : "";
             game.lastTickAt = now();
-            game.clockState = "FINISHED".equals(game.status) ? "FINISHED" : "RUNNING";
+            game.clockState = finished ? "FINISHED" : "RUNNING";
             game.updatedAt = now();
             Map<String, Object> snapshot = gameSnapshot(game, actor);
             store.appendMove(game.gameId, moves.size(), actor.id(), asString(lastMove.get("side")), asString(lastMove.get("notation")), payload, snapshot);
-            if (game.engine.finished()) {
+            if (finished) {
                 finishRoomEpisode(game);
             }
             persistAll();

@@ -289,6 +289,49 @@ class OnlineRoomHubTest {
         assertTrue((Boolean) hub.roomSnapshotById(roomId).get("canStartNext"));
     }
 
+    @Test
+    void xiangqiCheckmateInOnlineRoomSetsTerminationReasonCheckTacticAndClearsTurn() throws Exception {
+        OnlineStore store = newStore();
+        OnlineRoomHub hub = new OnlineRoomHub(store);
+        AuthUser host = new AuthUser("u-mate-host", "mate-host");
+        AuthUser guest = new AuthUser("u-mate-guest", "mate-guest");
+
+        Map<String, Object> room = hub.createRoom(host, new CreateRoomRequest(GameType.XIANGQI, 600, false));
+        String roomId = asString(room.get("roomId"));
+        hub.joinRoom(roomId, guest);
+        hub.setReady(roomId, host.id(), true);
+        room = hub.setReady(roomId, guest.id(), true);
+        String gameId = asString(room.get("gameId"));
+
+        hub.applyMove(gameId, host, Map.of("fromRow", 9, "fromCol", 8, "toRow", 8, "toCol", 8));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 3, "fromCol", 0, "toRow", 4, "toCol", 0));
+        hub.applyMove(gameId, host, Map.of("fromRow", 8, "fromCol", 8, "toRow", 8, "toCol", 5));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 4, "fromCol", 0, "toRow", 5, "toCol", 0));
+        hub.applyMove(gameId, host, Map.of("fromRow", 8, "fromCol", 5, "toRow", 2, "toCol", 5));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 5, "fromCol", 0, "toRow", 6, "toCol", 0));
+        hub.applyMove(gameId, host, Map.of("fromRow", 9, "fromCol", 0, "toRow", 8, "toCol", 0));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 6, "fromCol", 0, "toRow", 7, "toCol", 0));
+        hub.applyMove(gameId, host, Map.of("fromRow", 8, "fromCol", 0, "toRow", 8, "toCol", 3));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 7, "fromCol", 0, "toRow", 8, "toCol", 0));
+        hub.applyMove(gameId, host, Map.of("fromRow", 8, "fromCol", 3, "toRow", 1, "toCol", 3));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 8, "fromCol", 0, "toRow", 8, "toCol", 1));
+        hub.applyMove(gameId, host, Map.of("fromRow", 7, "fromCol", 1, "toRow", 7, "toCol", 5));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 8, "fromCol", 1, "toRow", 8, "toCol", 2));
+        hub.applyMove(gameId, host, Map.of("fromRow", 7, "fromCol", 7, "toRow", 5, "toCol", 7));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 8, "fromCol", 2, "toRow", 8, "toCol", 3));
+        hub.applyMove(gameId, host, Map.of("fromRow", 5, "fromCol", 7, "toRow", 5, "toCol", 5));
+        hub.applyMove(gameId, guest, Map.of("fromRow", 3, "fromCol", 8, "toRow", 4, "toCol", 8));
+        Map<String, Object> mate = hub.applyMove(gameId, host, Map.of("fromRow", 2, "fromCol", 5, "toRow", 0, "toCol", 5));
+
+        assertEquals("FINISHED", mate.get("status"));
+        assertEquals("", mate.get("currentTurn"));
+        assertEquals("RED", mate.get("winnerSide"));
+        assertEquals("CHECKMATE", mate.get("terminationReason"));
+        assertEquals("绝杀", mate.get("checkTactic"));
+        assertTrue(asString(mate.get("resultText")).contains("将死"));
+        assertEquals("CHECKMATE", store.loadGameAnalysis(gameId).get("terminationReason"));
+    }
+
     private OnlineStore newStore() throws Exception {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");

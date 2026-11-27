@@ -628,23 +628,40 @@ function parseRuleAlertFromError(game, payload, rawError) {
     ['车行不越子', '车行进路径上不能有棋子阻挡。', 'rule'],
     ['兵卒不退', '兵/卒只能前进或过河后横走，不能后退。', 'rule'],
     ['未过河兵卒', '兵/卒过河前只能直行前进，不能横走。', 'rule'],
-    ['九宫限制', '将/帅与仕/士只能在己方九宫格内活动。', 'rule']
+    ['九宫限制', '将/帅与仕/士只能在己方九宫格内活动。', 'rule'],
+    ['车走直线', '车只能沿直线横行或竖行。', 'rule'],
+    ['马走日字', '马只能沿日字对角线跳跃。', 'rule'],
+    ['相/象走田字', '相/象只能沿田字对角线移动。', 'rule'],
+    ['仕/士走斜线', '仕/士每次只能沿九宫斜线走一格。', 'rule'],
+    ['将/帅步幅限制', '将/帅每次只能横走或竖走一格。', 'rule'],
+    ['炮走直线', '炮只能沿直线横行或竖行。', 'rule'],
+    ['兵/卒步幅限制', '兵/卒每次只能移动一格。', 'rule'],
+    ['不能吃己方棋子', '目标位置已有己方棋子，不能吃己方棋子。', 'rule']
   ];
   for (const [key, detail, level] of xiangqiRules) {
     if (text.includes(key)) {
       return { title: key, detail, level, gameId, cell: targetCell, blockerCell: null };
     }
   }
+  const genericRule = text.match(/触发「([^」]+)」(?:规则)?[：:]?\s*(.*)/);
+  if (genericRule) {
+    const title = genericRule[1].trim();
+    const detail = (genericRule[2] || '').trim() || text;
+    const level = title.includes('禁手') ? 'forbidden' : (title.includes('应将') || title.includes('将军') ? 'check' : 'rule');
+    return { title, detail, level, gameId, cell: targetCell, blockerCell: null };
+  }
   return null;
 }
 
-function setRuleAlert(alertObj, durationMs = 4200) {
+function setRuleAlert(alertObj, durationMs = 4200, options = {}) {
   if (!alertObj) return;
   const safeDuration = Math.max(2400, durationMs);
   const expireAt = Date.now() + safeDuration;
   state.ruleAlert = Object.assign({}, alertObj, { expireAt });
-  refreshLiveRuleAlert();
-  refreshLiveBoardSurface();
+  if (options.refresh !== false) {
+    refreshLiveRuleAlert();
+    refreshLiveBoardSurface();
+  }
   window.setTimeout(() => {
     if (state.ruleAlert && state.ruleAlert.expireAt === expireAt) {
       state.ruleAlert = null;
@@ -655,10 +672,16 @@ function setRuleAlert(alertObj, durationMs = 4200) {
 }
 
 function clearRuleAlert() {
-  if (!state.ruleAlert) return;
+  const hadAlert = !!state.ruleAlert;
   state.ruleAlert = null;
+  if (state.interactionError) {
+    state.interactionError = '';
+    state.interactionErrorExpireAt = 0;
+  }
+  if (!hadAlert) return;
   refreshLiveRuleAlert();
   refreshLiveBoardSurface();
+  refreshLiveStatusLine();
 }
 
 function activeRuleAlert(game) {
@@ -678,7 +701,7 @@ function renderRuleAlertBanner(game) {
   if (alertObj) {
     const levelClass = alertObj.level === 'check'
       ? 'is-check'
-      : (alertObj.level === 'forbidden' ? 'is-forbidden' : 'is-rule');
+      : (alertObj.level === 'forbidden' ? 'is-forbidden' : (alertObj.level === 'tactic' ? 'is-tactic' : 'is-rule'));
     return `
       <div class="ruleAlertBanner ${levelClass}" data-rule-alert-banner role="status">
         <span class="ruleAlertBadge">${escapeHtml(alertObj.title)}</span>
@@ -697,19 +720,43 @@ function renderRuleAlertBanner(game) {
       </div>
     `;
   }
-  if (game.gameType === 'XIANGQI' && game.status === 'FINISHED' && game.checkTactic === '绝杀') {
-    return `
-      <div class="ruleAlertBanner is-check" data-rule-alert-banner role="status">
-        <span class="ruleAlertBadge">绝杀</span>
-        <span class="ruleAlertText">${escapeHtml(game.resultText || '绝杀分胜负')}</span>
-      </div>
-    `;
+  const reason = String(game.terminationReason || '').trim().toUpperCase();
+  const resultText = String(game.resultText || '').trim();
+  if (game.gameType === 'XIANGQI' && game.status === 'FINISHED') {
+    if (game.checkTactic === '绝杀' || reason === 'CHECKMATE' || resultText.includes('将死') || resultText.includes('绝杀')) {
+      return `
+        <div class="ruleAlertBanner is-check" data-rule-alert-banner role="status">
+          <span class="ruleAlertBadge">绝杀</span>
+          <span class="ruleAlertText">${escapeHtml(formatGameResultText(game) || '绝杀分胜负')}</span>
+        </div>
+      `;
+    }
+    if (reason === 'STALEMATE' || resultText.includes('困毙')) {
+      return `
+        <div class="ruleAlertBanner is-check" data-rule-alert-banner role="status">
+          <span class="ruleAlertBadge">困毙</span>
+          <span class="ruleAlertText">${escapeHtml(formatGameResultText(game) || '困毙分胜负')}</span>
+        </div>
+      `;
+    }
+    if (reason === 'REPETITION' || reason === 'PERPETUAL_CHECK' || resultText.includes('长将') || resultText.includes('长捉') || resultText.includes('不变作和') || resultText.includes('60回合') || resultText.includes('三次重复')) {
+      const badge = (reason === 'PERPETUAL_CHECK' || resultText.includes('长将')) ? '长将' : '判和';
+      return `
+        <div class="ruleAlertBanner is-tactic" data-rule-alert-banner role="status">
+          <span class="ruleAlertBadge">${badge}</span>
+          <span class="ruleAlertText">${escapeHtml(formatGameResultText(game) || '对局结束')}</span>
+        </div>
+      `;
+    }
   }
-  if (game.gameType === 'GOMOKU' && game.status === 'FINISHED' && game.winnerSide) {
+  if (game.gameType === 'GOMOKU'
+    && game.status === 'FINISHED'
+    && game.winnerSide
+    && !['RESIGN', 'RESIGNED', 'RESIGNATION', 'TIMEOUT', 'ABANDON', 'DISCONNECT'].includes(reason)) {
     return `
       <div class="ruleAlertBanner is-tactic" data-rule-alert-banner role="status">
         <span class="ruleAlertBadge">五子连珠</span>
-        <span class="ruleAlertText">${escapeHtml(game.resultText || '五子连珠胜出')}</span>
+        <span class="ruleAlertText">${escapeHtml(formatGameResultText(game) || '五子连珠胜出')}</span>
       </div>
     `;
   }
@@ -728,15 +775,21 @@ function refreshLiveRuleAlert(route = currentRoute()) {
   return true;
 }
 
-function setBoardInteractionError(message, durationMs = 2600) {
+function setBoardInteractionError(message, durationMs = 2600, options = {}) {
   const text = translateInteractionError(message);
   if (!text) return;
   const safeDuration = Math.max(2000, durationMs);
+  const shouldToast = options.toast !== false;
+  const shouldRefreshStatus = options.refreshStatus !== false;
   state.interactionError = text;
   state.interactionErrorExpireAt = Date.now() + safeDuration;
   state.status = text;
-  showToast(text, 'warning', safeDuration);
-  refreshLiveStatusLine();
+  if (shouldToast) {
+    showToast(text, 'warning', safeDuration);
+  }
+  if (shouldRefreshStatus) {
+    refreshLiveStatusLine();
+  }
   window.setTimeout(() => {
     if (Date.now() >= state.interactionErrorExpireAt) {
       state.interactionError = '';
@@ -1156,9 +1209,20 @@ function renderGameEndModal() {
     return '';
   }
   const isPractice = !!game.isTraining;
-  const winner = game.winnerSide ? `${sideLabel(game.gameType, game.winnerSide)}胜` : (game.terminationReason === 'DRAW' || game.terminationReason === 'AGREED_DRAW' ? '双方战和' : '无');
+  const termCode = String(game.terminationReason || '').trim().toUpperCase();
+  const isDrawResult = ['DRAW', 'AGREED_DRAW', 'REPETITION', 'INSUFFICIENT_MATERIAL', 'FIFTY_MOVE'].includes(termCode);
+  const winner = game.winnerSide ? `${sideLabel(game.gameType, game.winnerSide)}胜` : (isDrawResult ? '双方战和' : '无');
   const resultText = escapeHtml(formatGameResultText(game));
-  const reason = escapeHtml(liveTerminationLabel(game.terminationReason) || '-');
+  let inferredReason = game.terminationReason;
+  if (!inferredReason || inferredReason === 'GAME_OVER') {
+    const rawResult = String(game.resultText || '');
+    if (game.checkTactic === '绝杀' || rawResult.includes('将死') || rawResult.includes('绝杀')) {
+      inferredReason = 'CHECKMATE';
+    } else if (rawResult.includes('困毙')) {
+      inferredReason = 'STALEMATE';
+    }
+  }
+  const reason = escapeHtml(liveTerminationLabel(inferredReason) || '-');
   const analysisHref = `analysis/${escapeHtml(game.gameId || '')}`;
   return `
     <div class="endGameOverlay" data-action="close-end-modal">
@@ -1364,6 +1428,11 @@ function liveTerminationLabel(reason) {
     DRAW: '和棋',
     AGREED_DRAW: '协议和棋',
     REPETITION: '循环走子和棋',
+    PERPETUAL_CHECK: '长将判负',
+    FIVE_IN_A_ROW: '五子连珠',
+    GENERAL_CAPTURED: '将帅被吃',
+    INSUFFICIENT_MATERIAL: '子力不足和棋',
+    FIFTY_MOVE: '六十回合自然限着',
     ABANDON: '弃权',
     DISCONNECT: '断线超时',
     RULE_ABUSE: '判负',
@@ -1443,6 +1512,9 @@ function onlineGameStatusText(game) {
   }
   if (state.status) {
     return state.status;
+  }
+  if (game && game.status === 'FINISHED') {
+    return formatGameResultText(game) || '对局已结束';
   }
   return (game && game.resultText) || '在线对局进行中';
 }
@@ -3892,6 +3964,8 @@ function applyOptimisticPracticeMove(game, payload) {
   optimistic.board = board;
   optimistic.updatedAt = new Date().toISOString();
   optimistic.aiPending = false;
+  optimistic.inCheckSide = '';
+  optimistic.checkTactic = '';
   if (Array.isArray(optimistic.moves)) {
     const nextIndex = optimistic.moves.length + 1;
     optimistic.moves = optimistic.moves.slice();
@@ -5432,7 +5506,6 @@ function onGomokuCellClick(event) {
 async function sendMove(payload) {
   const gameBeforeMove = state.game;
   const routeBeforeMove = currentRoute();
-  const optimisticGame = applyOptimisticPracticeMove(gameBeforeMove, payload);
   if (state.moveInFlight) {
     showToast('正在提交走子，请稍候...', 'info', 1600);
     return;
@@ -5443,6 +5516,9 @@ async function sendMove(payload) {
     setBoardInteractionError(payloadError);
     return;
   }
+  const optimisticGame = applyOptimisticPracticeMove(gameBeforeMove, payload);
+  const prevMoveSoundGameId = state.lastMoveSoundGameId;
+  const prevMoveSoundIndex = state.lastMoveSoundIndex;
   const requestToken = ++state.moveRequestToken;
   state.moveInFlight = true;
   state.interactionError = '';
@@ -5464,7 +5540,9 @@ async function sendMove(payload) {
     }
     state.game = snapshot;
     state.moveInFlight = false;
-    state.ruleAlert = null;
+    if (state.ruleAlert && state.ruleAlert.level !== 'tactic') {
+      state.ruleAlert = null;
+    }
     clearPendingMoveMarker();
     if (isPracticeAiPending(state.game)) {
       startPracticePolling(state.game.gameId, false);
@@ -5477,16 +5555,21 @@ async function sendMove(payload) {
     if (requestToken !== state.moveRequestToken) {
       return;
     }
+    state.lastMoveSoundGameId = prevMoveSoundGameId;
+    state.lastMoveSoundIndex = prevMoveSoundIndex;
     if (optimisticGame) {
       state.game = gameBeforeMove;
     }
-    const parsedRuleAlert = parseRuleAlertFromError(gameBeforeMove, payload, error && error.message);
-    if (parsedRuleAlert) {
-      setRuleAlert(parsedRuleAlert, 4200);
-    }
-    setBoardInteractionError(error.message);
     state.moveInFlight = false;
     clearPendingMoveMarker();
+    const errorMessage = (error && error.message) ? error.message : '落子失败，请重试';
+    const parsedRuleAlert = parseRuleAlertFromError(gameBeforeMove, payload, errorMessage);
+    if (parsedRuleAlert) {
+      setRuleAlert(parsedRuleAlert, 4200, { refresh: false });
+      setBoardInteractionError(errorMessage, 4200, { toast: false, refreshStatus: false });
+    } else {
+      setBoardInteractionError(errorMessage, 2600, { toast: true, refreshStatus: false });
+    }
     if (!refreshGameInteractionUi(currentRoute())) {
       render();
     }
@@ -5671,6 +5754,42 @@ function syncGameTransitionFeedback(previousGame, nextGame) {
     && nextGame.status !== 'FINISHED') {
     state.endGameModal = null;
   }
+  if (nextGame.status === 'FINISHED') {
+    state.ruleAlert = null;
+  } else if (nextGame.gameType === 'XIANGQI' && nextGame.status === 'PLAYING') {
+    const viewerSide = nextGame.viewerSide || inferViewerSide(nextGame);
+    if (nextGame.inCheckSide && viewerSide && nextGame.inCheckSide === viewerSide) {
+      if (state.ruleAlert && state.ruleAlert.level === 'tactic') {
+        state.ruleAlert = null;
+      }
+    } else if (nextGame.isTraining
+      && nextGame.inCheckSide
+      && viewerSide
+      && nextGame.inCheckSide !== viewerSide
+      && nextGame.checkTactic
+      && nextGame.checkTactic !== '将军'
+      && (!previousGame
+        || previousGame.gameId !== nextGame.gameId
+        || previousGame.inCheckSide !== nextGame.inCheckSide
+        || previousGame.checkTactic !== nextGame.checkTactic)) {
+      const tactic = String(nextGame.checkTactic).trim();
+      const alreadyShowingSameTactic = state.ruleAlert
+        && state.ruleAlert.level === 'tactic'
+        && state.ruleAlert.gameId === nextGame.gameId
+        && state.ruleAlert.title === tactic
+        && Date.now() < state.ruleAlert.expireAt;
+      if (!alreadyShowingSameTactic) {
+        setRuleAlert({
+          title: tactic,
+          detail: `已对对手形成「${tactic}」将军！`,
+          level: 'tactic',
+          gameId: nextGame.gameId,
+          cell: null,
+          blockerCell: null
+        }, 2400, { refresh: false });
+      }
+    }
+  }
   maybeNotifyOpponentMove(previousGame, nextGame);
   maybeNotifyCheck(previousGame, nextGame);
   maybePlayMoveSound(previousGame, nextGame);
@@ -5760,7 +5879,6 @@ function maybeNotifyCheck(previousGame, nextGame) {
       && previousGame.inCheckSide === nextGame.inCheckSide)) {
     return;
   }
-  showToast(onlineCheckNotice(nextGame), 'warning', 4200);
   notifyOpponentMoveHaptic();
 }
 
@@ -6275,6 +6393,9 @@ function practiceStatusText(game) {
   }
   if (isPracticeAiPending(game)) {
     return 'AI 思考中...';
+  }
+  if (game && game.status === 'FINISHED') {
+    return formatGameResultText(game) || '对局已结束';
   }
   return (game && game.resultText) || '执子对弈，落子无悔。';
 }

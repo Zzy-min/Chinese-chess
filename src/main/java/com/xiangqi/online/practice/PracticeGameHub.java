@@ -1,5 +1,6 @@
 package com.xiangqi.online.practice;
 
+import com.xiangqi.ai.BuiltinXiangqiEngine;
 import com.xiangqi.ai.ConfigurableXiangqiEngine;
 import com.xiangqi.ai.MinimaxAI;
 import com.xiangqi.model.Board;
@@ -169,7 +170,7 @@ public final class PracticeGameHub implements AutoCloseable {
             + " aiSide=" + game.aiSide
             + " enginePref=" + game.enginePreference);
 
-        if (game.aiSide.equals(game.currentTurn)) {
+        if (!refreshOutcome(game) && game.aiSide.equals(game.currentTurn)) {
             scheduleAiMove(game);
         }
         return snapshot(game, user);
@@ -330,13 +331,19 @@ public final class PracticeGameHub implements AutoCloseable {
         }
         game.aiFuture = null;
         game.aiPending = false;
+        if (refreshOutcome(game)) {
+            return;
+        }
         if (payload.isEmpty()) {
-            finalizeGame(game, game.humanSide, "AI has no legal move", "AI_NO_MOVE");
+            finalizeGame(game, game.humanSide, "AI 无法继续行棋", "AI_NO_MOVE");
             return;
         }
         MatchEvent event = game.match.applyMove(game.aiUser.id(), payload);
         if (!event.accepted()) {
-            finalizeGame(game, game.humanSide, "AI move failed", "AI_ERROR");
+            if (refreshOutcome(game)) {
+                return;
+            }
+            finalizeGame(game, game.humanSide, "AI 落子异常", "AI_ERROR");
             return;
         }
         syncStateFromMatch(game);
@@ -382,7 +389,11 @@ public final class PracticeGameHub implements AutoCloseable {
         if (!game.match.finished()) {
             return false;
         }
-        finalizeGame(game, game.match.winnerSide(), game.match.resultText(), "GAME_OVER");
+        String reason = game.match.terminationReason();
+        if (reason == null || reason.isEmpty()) {
+            reason = "GAME_OVER";
+        }
+        finalizeGame(game, game.match.winnerSide(), game.match.resultText(), reason);
         return true;
     }
 
@@ -404,10 +415,12 @@ public final class PracticeGameHub implements AutoCloseable {
     }
 
     private void syncStateFromMatch(ActivePracticeGame game) {
-        game.currentTurn = game.match.finished() ? "" : game.match.currentTurnKey();
-        game.status = game.match.finished() ? "FINISHED" : "PLAYING";
+        boolean finished = game.match.finished();
+        game.currentTurn = finished ? "" : game.match.currentTurnKey();
+        game.status = finished ? "FINISHED" : "PLAYING";
         game.winnerSide = game.match.winnerSide();
         game.resultText = game.match.resultText();
+        game.terminationReason = finished ? game.match.terminationReason() : "";
         game.updatedAt = now();
     }
 
@@ -441,7 +454,7 @@ public final class PracticeGameHub implements AutoCloseable {
         game.aiFuture = null;
         game.aiStartedAtNanos = 0L;
         syncStateFromMatch(game);
-        game.terminationReason = game.match.finished() ? "GAME_OVER" : "";
+        game.terminationReason = game.match.finished() ? game.match.terminationReason() : "";
     }
 
     private OnlineMatchEngine createReplayMatch(ActivePracticeGame game) {
@@ -545,7 +558,23 @@ public final class PracticeGameHub implements AutoCloseable {
 
     private Map<String, Object> computeXiangqiAiPayload(Board snapshot, ConfigurableXiangqiEngine engine, MinimaxAI.Difficulty difficulty, String aiSide) {
         PieceColor color = "RED".equals(aiSide) ? PieceColor.RED : PieceColor.BLACK;
-        Move move = engine.findBestMove(snapshot, color, difficulty);
+        Move move = null;
+        try {
+            move = engine.findBestMove(snapshot, color, difficulty);
+        } catch (Exception ignored) {
+            move = null;
+        }
+        if (move == null || !snapshot.isValidMove(move)) {
+            try {
+                move = new BuiltinXiangqiEngine().findBestMove(snapshot, color, difficulty);
+            } catch (Exception ignored) {
+                move = null;
+            }
+        }
+        if (move == null || !snapshot.isValidMove(move)) {
+            List<Move> legalMoves = snapshot.getAllValidMoves(color);
+            move = legalMoves.isEmpty() ? null : legalMoves.get(0);
+        }
         if (move == null) {
             return new LinkedHashMap<String, Object>();
         }

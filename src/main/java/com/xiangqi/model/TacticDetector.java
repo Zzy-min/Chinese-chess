@@ -12,11 +12,9 @@ public final class TacticDetector {
     }
 
     public static String detect(Board board) {
-        Move lastMove = board.getLastMove();
-        if (lastMove == null) {
+        if (board == null) {
             return "";
         }
-
         PieceColor defender = board.getCurrentTurn();
         if (!board.isInCheck(defender)) {
             return "";
@@ -28,16 +26,13 @@ public final class TacticDetector {
             return "绝杀";
         }
 
-        Piece moved = board.getPiece(lastMove.getToRow(), lastMove.getToCol());
+        Move lastMove = board.getLastMove();
+        Piece moved = lastMove == null ? null : board.getPiece(lastMove.getToRow(), lastMove.getToCol());
         List<Piece> attackers = getAttackers(board, attacker, defenderGeneral.getRow(), defenderGeneral.getCol());
 
         // 高优先级终结语
         if (board.isCheckmate(defender)) {
             return "绝杀";
-        }
-
-        if (isMuffledPalace(board, defenderGeneral)) {
-            return "闷宫";
         }
 
         // 白脸将：将帅照面形成将军（在残局导入时可能出现）
@@ -57,21 +52,26 @@ public final class TacticDetector {
         }
 
         boolean movedDirectCheck = moved != null && board.isValidMoveForPiece(moved, defenderGeneral.getRow(), defenderGeneral.getCol());
-        if (isDiscoveredCheck(board, lastMove, attacker, defenderGeneral, movedDirectCheck)) {
+        if (lastMove != null && isDiscoveredCheck(board, lastMove, attacker, defenderGeneral, movedDirectCheck)) {
             return "闪将";
         }
 
-        if (lastMove.getCapturedPiece() != null && movedDirectCheck) {
+        if (lastMove != null && lastMove.getCapturedPiece() != null && movedDirectCheck) {
             return "抽将";
         }
 
-        if (moved != null && isHorseTrappingCheck(moved, defenderGeneral)) {
+        if (moved != null && movedDirectCheck && isHorseTrappingCheck(moved, defenderGeneral)) {
             return "卧槽马";
         }
 
-        if (moved != null && (moved.getType() == PieceType.CHE || moved.getType() == PieceType.CHE_RED)
+        if (lastMove != null && moved != null && movedDirectCheck
+            && (moved.getType() == PieceType.CHE || moved.getType() == PieceType.CHE_RED)
             && isRookCloseCheck(lastMove, defenderGeneral)) {
             return "铁门栓";
+        }
+
+        if (isMuffledPalace(board, defenderGeneral)) {
+            return "闷宫";
         }
 
         return "将军";

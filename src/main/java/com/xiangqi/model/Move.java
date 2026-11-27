@@ -18,6 +18,7 @@ public class Move {
     private int flags;
     private String notation;
     private long hashBefore;
+    private int noCaptureHalfMovesBefore;
 
     public Move(int fromRow, int fromCol, int toRow, int toCol) {
         this.fromRow = fromRow;
@@ -55,6 +56,9 @@ public class Move {
     public long getHashBefore() { return hashBefore; }
     public void setHashBefore(long hashBefore) { this.hashBefore = hashBefore; }
 
+    public int getNoCaptureHalfMovesBefore() { return noCaptureHalfMovesBefore; }
+    public void setNoCaptureHalfMovesBefore(int noCaptureHalfMovesBefore) { this.noCaptureHalfMovesBefore = noCaptureHalfMovesBefore; }
+
     public boolean isCapture() { return (flags & FLAG_CAPTURE) != 0; }
     public boolean isCheck() { return (flags & FLAG_CHECK) != 0; }
     public boolean isCheckmate() { return (flags & FLAG_CHECKMATE) != 0; }
@@ -84,6 +88,7 @@ public class Move {
         }
         copy.notation = notation;
         copy.hashBefore = hashBefore;
+        copy.noCaptureHalfMovesBefore = noCaptureHalfMovesBefore;
         return copy;
     }
 

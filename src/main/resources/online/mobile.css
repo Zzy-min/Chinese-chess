@@ -1895,19 +1895,22 @@
 
   body.mobile-board-route,
   html.mobile-board-route {
-    overflow: auto !important;
-    height: auto !important;
+    overflow: hidden !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
   }
 
   body.mobile-board-route .site,
   body.mobile-board-route .shell {
-    height: auto !important;
-    min-height: 100dvh;
-    overflow: visible !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
   }
 
   .site.is-board-route .shell {
-    padding: 0 0 calc(72px + env(safe-area-inset-bottom)) !important;
+    padding: 0 !important;
   }
 
   .boardPage--strict.boardPage--desk {
@@ -6387,7 +6390,7 @@
 
   /* Join code row */
   .mobileLobby--strict .mobileJoinRow input {
-    background: #FCFAF6 radial-gradient(ellipse 40px 24px at 88% 50%, rgba(45, 75, 55, 0.12) 0%, transparent 70%) !important;
+    background: #FCFAF6 !important;
     border: 1px solid rgba(210, 195, 175, 0.75) !important;
     min-height: 44px !important;
     border-radius: 12px !important;
@@ -7453,5 +7456,493 @@
   .ruleAlertBadge {
     font-size: 11px !important;
     padding: 2px 7px !important;
+  }
+}
+
+/* === 20261128 mobile layout balance & Guofeng polish === */
+@media (max-width: 768px) {
+  /* 1. Eliminate double shell/page padding and muddy wash blobs across content pages */
+  .site:not(.is-board-route) .shell,
+  .site.route-home .shell,
+  .site.route-play .shell,
+  .site.route-learn .shell,
+  .site.route-watch .shell,
+  .site.route-community .shell,
+  .site.route-me .shell,
+  .site.route-help .shell,
+  .site.route-room .shell {
+    padding: 0 0 calc(68px + env(safe-area-inset-bottom)) !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .mobileHome--strict {
+    min-height: calc(100dvh - 68px - env(safe-area-inset-bottom)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding-top: max(8px, env(safe-area-inset-top)) !important;
+    padding-bottom: 16px !important;
+  }
+
+  .mobileHome--strict .mobileRecentSection {
+    margin-top: 8px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .mobileLobby,
+  .mobileLobby--strict,
+  .mobileContentPage,
+  .mobileModePage {
+    min-height: calc(100dvh - 68px - env(safe-area-inset-bottom)) !important;
+    padding-bottom: 18px !important;
+    background: #F7F1E7 !important;
+  }
+
+  .mobileContentPage--me .profileMobileOverview,
+  .mobileContentPage--me .profileMobileSubpage {
+    padding: 0 14px 18px !important;
+  }
+
+  .mobileLobby::before,
+  .mobileLobby--strict::before,
+  .mobileContentPage::before {
+    height: 150px !important;
+    opacity: 1 !important;
+    filter: none !important;
+    background: linear-gradient(180deg, rgba(232, 217, 194, 0.34) 0%, rgba(247, 241, 231, 0) 100%) !important;
+  }
+
+  .mobileHero--strict .mobileHeroWash {
+    opacity: 0.14 !important;
+    filter: none !important;
+    background:
+      radial-gradient(ellipse at 72% 28%, rgba(196, 132, 82, 0.28) 0%, transparent 56%),
+      radial-gradient(ellipse at 26% 52%, rgba(77, 103, 86, 0.18) 0%, transparent 54%),
+      linear-gradient(180deg, transparent 35%, #F7F1E7 100%) !important;
+  }
+
+  /* Clean brand logo (remove stray red pixel square) */
+  .mobileBrand strong::after {
+    display: none !important;
+    content: none !important;
+  }
+
+  /* Balanced subpage header: aligned back button, title, and right icon */
+  .mobileContentHeader,
+  .mobileLobby--strict > .mobileContentHeader {
+    min-height: 76px !important;
+    padding: max(14px, env(safe-area-inset-top)) 14px 12px !important;
+    align-items: center !important;
+    gap: 10px !important;
+  }
+
+  .mobileContentHeader > div {
+    padding-top: 0 !important;
+  }
+
+  .mobileContentHeader h1 {
+    font-size: 22px !important;
+    margin-top: 2px !important;
+  }
+
+  /* Home empty state card */
+  .mobileEmptyState {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+    padding: 20px 16px !important;
+    border-radius: 14px !important;
+    background: rgba(252, 249, 242, 0.78) !important;
+    border: 1px dashed rgba(205, 188, 165, 0.8) !important;
+    gap: 4px !important;
+  }
+
+  .mobileEmptyState strong {
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif !important;
+    font-size: 14px !important;
+    color: #3A3026 !important;
+  }
+
+  .mobileEmptyState span {
+    font-size: 12px !important;
+    color: #827363 !important;
+  }
+
+  /* Learn page: eliminate ::before blotch, prevent text collision with wood piece */
+  .mobileContentPage--learn .learnPage > .hero::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  .mobileContentPage--learn .learnPage > .hero {
+    margin: 6px 14px 12px !important;
+    padding: 18px 16px 16px !important;
+  }
+
+  .mobileContentPage--learn .learnCardInfo {
+    padding-right: 54px !important;
+  }
+
+  .mobileContentPage--learn .learnTabs {
+    padding: 0 14px 10px !important;
+    scroll-padding-inline: 14px !important;
+  }
+
+  /* Watch page: keep hero subtitle clear of watermark and tighten empty block */
+  .mobileContentPage--watch .watchHero {
+    margin: 6px 14px 12px !important;
+    padding: 18px 16px !important;
+    min-height: 132px !important;
+  }
+
+  .mobileContentPage--watch .watchHero p {
+    max-width: min(215px, calc(100% - 76px)) !important;
+  }
+
+  .mobileContentPage--watch .watchHero::after {
+    opacity: 0.06 !important;
+    font-size: 86px !important;
+    right: 12px !important;
+    top: 16px !important;
+  }
+
+  .mobileContentPage--watch .watchEmpty {
+    min-height: 164px !important;
+    margin: 0 14px 12px !important;
+    padding: 18px 14px !important;
+    border-radius: 18px !important;
+  }
+
+  .mobileContentPage--watch .watchReplayStage {
+    margin: 4px 14px 12px !important;
+  }
+
+  /* Play lobby: balanced vertical rhythm & clean surface */
+  .mobileLobby--strict .mobileLobbyLead {
+    margin: 6px 14px 14px !important;
+  }
+
+  .mobileLobby--strict .mobileLobbyLead::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  /* Me page: prevent cramped subtitle truncation on 2-col cards */
+  .mobileContentPage--me .profileHeaderCard {
+    margin: 6px 14px 12px !important;
+  }
+
+  .mobileContentPage--me .profileSidebarItem {
+    padding: 10px 9px !important;
+    gap: 7px !important;
+    min-height: 62px !important;
+  }
+
+  .mobileContentPage--me .profileSidebarIcon {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    flex: 0 0 32px !important;
+    font-size: 14px !important;
+  }
+
+  .mobileContentPage--me .profileSidebarTexts small {
+    font-size: 10.5px !important;
+  }
+
+  .mobileContentPage--me .profileSidebarChevron {
+    width: 14px !important;
+    height: 14px !important;
+  }
+
+  /* 2. Toast placement: bottom-anchored & centered on mobile so it NEVER obscures header/cards or clips */
+  .toastHost {
+    top: auto !important;
+    bottom: calc(74px + env(safe-area-inset-bottom)) !important;
+    left: 14px !important;
+    right: 14px !important;
+    width: auto !important;
+    transform: none !important;
+    align-items: center !important;
+  }
+
+  .mobile-board-route .toastHost {
+    top: auto !important;
+    bottom: calc(56px + env(safe-area-inset-bottom)) !important;
+    left: 14px !important;
+    right: 14px !important;
+    width: auto !important;
+    transform: none !important;
+    align-items: center !important;
+  }
+
+  .toastHost .toast {
+    width: auto !important;
+    max-width: min(340px, calc(100vw - 28px)) !important;
+    box-shadow: 0 8px 24px rgba(42, 36, 31, 0.14) !important;
+  }
+
+  /* 3. Board workspace (Xiangqi & Gomoku): unified, balanced full-viewport distribution */
+  .boardPage--strict.boardPage--desk {
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)) !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
+
+  .boardPage--strict > .mobileMatchChrome {
+    order: 0 !important;
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .boardPage--strict .mobileMatchHeader {
+    min-height: 44px !important;
+  }
+
+  .boardPage--strict .mobileMatchSlogan {
+    margin: 2px 0 4px !important;
+  }
+
+  .boardPage--strict .mobileMatchTitleRow {
+    margin: 2px 0 4px !important;
+  }
+
+  /* Keep .boardDesk & .boardStage as clean flex containers on BOTH Xiangqi and Gomoku */
+  .boardPage--strict.gomokuTheme .boardDesk,
+  .boardPage--strict .boardDesk {
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-evenly !important;
+    gap: 8px !important;
+    overflow: hidden !important;
+  }
+
+  .boardPage--strict .boardRail,
+  .boardPage--strict .boardRail--practice,
+  .boardPage--strict .boardRail--players {
+    order: 1 !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    margin: 0 !important;
+  }
+
+  .boardPage--strict.gomokuTheme .boardStage,
+  .boardPage--strict .boardStage {
+    order: 2 !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-evenly !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .boardPage--strict .boardHost,
+  .boardPage--strict.gomokuTheme .boardHost {
+    order: 1 !important;
+    flex: 0 1 auto !important;
+    width: auto !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: visible !important;
+  }
+
+  .boardPage--strict.gomokuTheme .gomokuBoard {
+    --go-cell-size: clamp(18px, 5.9vw, 25px);
+  }
+
+  .boardPage--strict .boardHost .xiangqiBoard,
+  .boardPage--strict .boardHost .gomokuBoard {
+    max-height: min(52dvh, 430px) !important;
+    margin: 0 auto !important;
+  }
+
+  .boardPage--strict.gomokuTheme .woodActions,
+  .boardPage--strict .woodActions {
+    order: 2 !important;
+    flex: 0 0 auto !important;
+    max-width: min(100%, 384px) !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    gap: 8px !important;
+  }
+
+  .boardPage--strict .woodActions button {
+    min-height: 40px !important;
+    height: 40px !important;
+    border-radius: 10px !important;
+    background: rgba(253, 249, 242, 0.9) !important;
+    border: 1px solid rgba(210, 195, 175, 0.65) !important;
+    color: var(--text-ink) !important;
+  }
+
+  .boardPage--strict .woodActions .actionBtn--resign,
+  .boardPage--strict .woodActions button.ghost.danger {
+    background: rgba(253, 249, 242, 0.65) !important;
+    border: 1px solid rgba(210, 195, 175, 0.45) !important;
+    color: #7D6E60 !important;
+  }
+
+  .boardPage--strict.gomokuTheme .boardStageWatermark,
+  .boardPage--strict.xiangqiTheme .boardStageWatermark,
+  .boardPage--strict .boardStageWatermark {
+    order: 3 !important;
+    flex: 0 0 auto !important;
+    height: 38px !important;
+    max-height: 38px !important;
+    margin: 0 auto !important;
+    opacity: 0.14 !important;
+    overflow: visible !important;
+  }
+
+  .boardPage--strict .boardStageWatermark .boardAtmosphereSvg,
+  .boardPage--strict .boardStageWatermark svg {
+    min-height: 0 !important;
+    height: 38px !important;
+    max-height: 38px !important;
+    width: auto !important;
+  }
+
+  /* Unified bottom segmented switch (棋盘 | 棋谱) */
+  .boardPage--strict > .boardMobileTabs,
+  .boardPage--strict.gomokuTheme > .boardMobileTabs {
+    order: 3 !important;
+    flex: 0 0 auto !important;
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 0 !important;
+    width: 172px !important;
+    max-width: 172px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    margin: 2px auto 0 !important;
+    padding: 3px !important;
+    border-radius: 999px !important;
+    background: rgba(235, 226, 212, 0.85) !important;
+    border: 1px solid rgba(208, 192, 170, 0.65) !important;
+  }
+
+  .boardPage--strict > .boardMobileTabs button,
+  .boardPage--strict.gomokuTheme > .boardMobileTabs button {
+    height: 26px !important;
+    min-height: 26px !important;
+    line-height: 26px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    color: #6B5F52 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .boardPage--strict > .boardMobileTabs button::after,
+  .boardPage--strict.gomokuTheme > .boardMobileTabs button::after {
+    display: none !important;
+  }
+
+  .boardPage--strict > .boardMobileTabs button.btn,
+  .boardPage--strict > .boardMobileTabs button.is-active,
+  .boardPage--strict.gomokuTheme > .boardMobileTabs button.btn,
+  .boardPage--strict.gomokuTheme > .boardMobileTabs button.is-active {
+    background: #9D3023 !important;
+    color: #FFF8EE !important;
+    font-weight: 700 !important;
+    box-shadow: 0 2px 6px rgba(157, 48, 35, 0.24) !important;
+  }
+
+  /* Player card polish: readable names and clear active-turn border */
+  .boardPage--strict .boardPlayerCardTop .userMeta strong {
+    max-width: 100% !important;
+  }
+
+  .boardPage--strict .boardPlayerCard.is-active {
+    border-color: rgba(157, 48, 35, 0.45) !important;
+    background: rgba(255, 253, 249, 0.98) !important;
+    box-shadow: 0 3px 10px rgba(157, 48, 35, 0.08) !important;
+  }
+
+  /* Moves tab pane: fill workspace cleanly without clipping */
+  .mobile-pane-moves .boardPage--strict .boardDesk {
+    justify-content: flex-start !important;
+  }
+
+  .mobile-pane-moves .boardPage--strict .boardRail,
+  .mobile-pane-moves .boardPage--strict .boardStage {
+    display: none !important;
+  }
+
+  .mobile-pane-moves .boardPage--strict .boardSidebar {
+    order: 1 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    width: 100% !important;
+    align-self: stretch !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    border-radius: 16px !important;
+  }
+
+  /* 4. 320px narrow screen safeguards */
+  @media (max-width: 359px) {
+    .boardPage--strict.boardPage--desk {
+      padding: max(8px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom)) !important;
+      gap: 4px !important;
+    }
+
+    .boardPage--strict .boardPlayerCard {
+      padding: 5px 6px !important;
+    }
+
+    .boardPage--strict .woodActions {
+      gap: 4px !important;
+    }
+
+    .boardPage--strict .woodActions button {
+      font-size: 11px !important;
+      min-height: 36px !important;
+      height: 36px !important;
+    }
+
+    .boardPage--strict.gomokuTheme .gomokuBoard {
+      --go-cell-size: 17px !important;
+    }
+
+    .mobileContentPage--watch .watchToolbar {
+      flex-wrap: wrap !important;
+    }
   }
 }
