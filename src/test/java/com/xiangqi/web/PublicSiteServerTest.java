@@ -1218,6 +1218,61 @@ class PublicSiteServerTest {
         }
     }
 
+    @Test
+    void finishedXiangqiEndgameAnalysisApiReturnsInitialFenAndEndgameBoards() throws Exception {
+        OnlineStore store = newStore();
+        PublicSiteServer server = new PublicSiteServer(store);
+        int port = findFreePort();
+        String endgameFen = "3k5/4R4/9/9/9/9/9/9/R8/4K4 w - - 0 1";
+        try {
+            server.start("127.0.0.1", port);
+            HttpClient client = HttpClient.newHttpClient();
+            String suffix = String.valueOf(Instant.now().toEpochMilli());
+            HttpResponse<String> reg = client.send(postRequest(port, "/online/api/auth/register",
+                "{\"username\":\"endgame_api_" + suffix + "\",\"password\":\"Passw0rd123!\"}", ""), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, reg.statusCode());
+            String cookie = reg.headers().firstValue("Set-Cookie").orElse("").split(";", 2)[0];
+
+            HttpResponse<String> created = client.send(postRequest(port, "/online/api/learn/practice-games",
+                "{\"gameType\":\"XIANGQI\",\"difficulty\":\"EASY\",\"humanFirst\":true,\"preferredEngine\":\"BUILTIN\",\"initialFen\":\"" + endgameFen + "\"}", cookie),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, created.statusCode());
+            String gameId = extract(created.body(), "gameId");
+
+            // Red rook (8,0) -> (0,0) checkmate
+            HttpResponse<String> mate = client.send(postRequest(port, "/online/api/learn/practice-games/" + gameId + "/move",
+                "{\"fromRow\":8,\"fromCol\":0,\"toRow\":0,\"toCol\":0}", cookie), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, mate.statusCode());
+            assertTrue(mate.body().contains("\"status\":\"FINISHED\""), mate.body());
+
+            HttpResponse<String> analysis = client.send(getRequest(port, "/online/api/games/" + gameId + "/analysis", cookie),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, analysis.statusCode());
+            assertTrue(analysis.body().contains("\"initialFen\":\"" + endgameFen + "\""), analysis.body());
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(analysis.body());
+            com.fasterxml.jackson.databind.JsonNode historyBoards = root.get("historyBoards");
+            assertEquals(2, historyBoards.size());
+            assertEquals(4, countNonEmptyJsonCells(historyBoards.get(0)));
+            assertEquals(4, countNonEmptyJsonCells(historyBoards.get(1)));
+            assertEquals(root.get("board"), historyBoards.get(1));
+        } finally {
+            server.stop();
+        }
+    }
+
+    private int countNonEmptyJsonCells(com.fasterxml.jackson.databind.JsonNode boardNode) {
+        int count = 0;
+        for (com.fasterxml.jackson.databind.JsonNode row : boardNode) {
+            for (com.fasterxml.jackson.databind.JsonNode cell : row) {
+                if (cell != null && cell.isTextual() && !cell.asText().isEmpty()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     private HttpRequest headRequest(int port, String path) {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .method("HEAD", HttpRequest.BodyPublishers.noBody())

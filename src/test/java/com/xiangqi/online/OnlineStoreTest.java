@@ -290,6 +290,135 @@ class OnlineStoreTest {
         assertTrue(((List<?>) content.get("recommendedPractice")).size() >= 1);
     }
 
+    @Test
+    void xiangqiEndgamePracticeReplayStartsFromInitialFenAfterFinish() throws Exception {
+        OnlineStore store = newStore();
+        PracticeGameHub hub = new PracticeGameHub(store);
+        AuthUser user = new AuthUser("u-endgame-red", "endgame-red");
+        String endgameFen = "3ak4/4a4/9/9/9/9/9/9/3R5/4K4 w - - 0 1";
+
+        Map<String, Object> created = hub.createGame(user, new CreatePracticeGameRequest(
+            GameType.XIANGQI,
+            "EASY",
+            true,
+            "BUILTIN",
+            endgameFen
+        ));
+        String gameId = asString(created.get("gameId"));
+
+        // Move Red Rook from (8,3) to (0,3) capturing Black Advisor and giving check / finishing or resigning.
+        hub.applyMove(gameId, user, Map.of("fromRow", 8, "fromCol", 3, "toRow", 1, "toCol", 3));
+        Map<String, Object> after = waitUntil(() -> hub.gameSnapshotById(gameId, user), snapshot ->
+            "FINISHED".equals(snapshot.get("status")) || Boolean.FALSE.equals(snapshot.get("aiPending"))
+        );
+        if ("PLAYING".equals(after.get("status"))) {
+            hub.resign(gameId, user);
+        }
+        assertTrue(!hub.hasActiveGame(gameId));
+
+        Map<String, Object> analysis = store.loadGameAnalysis(gameId);
+        assertEquals(endgameFen, analysis.get("initialFen"));
+        @SuppressWarnings("unchecked")
+        List<List<List<String>>> historyBoards = (List<List<List<String>>>) analysis.get("historyBoards");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> moves = (List<Map<String, Object>>) analysis.get("moves");
+        assertEquals(moves.size() + 1, historyBoards.size());
+        assertEquals(5, countNonEmptyCells(historyBoards.get(0)));
+        assertEquals(analysis.get("initialBoard"), historyBoards.get(0));
+        assertEquals(analysis.get("board"), historyBoards.get(historyBoards.size() - 1));
+    }
+
+    @Test
+    void xiangqiBlackFirstEndgameReplayPreservesInitialFenAndMoves() throws Exception {
+        OnlineStore store = newStore();
+        PracticeGameHub hub = new PracticeGameHub(store);
+        AuthUser user = new AuthUser("u-endgame-black", "endgame-black");
+        String endgameFen = "3k5/9/9/9/9/9/9/9/3r5/4K4 b - - 0 1";
+
+        Map<String, Object> created = hub.createGame(user, new CreatePracticeGameRequest(
+            GameType.XIANGQI,
+            "EASY",
+            false,
+            "BUILTIN",
+            endgameFen
+        ));
+        String gameId = asString(created.get("gameId"));
+        hub.applyMove(gameId, user, Map.of("fromRow", 8, "fromCol", 3, "toRow", 7, "toCol", 3));
+        Map<String, Object> after = waitUntil(() -> hub.gameSnapshotById(gameId, user), snapshot ->
+            "FINISHED".equals(snapshot.get("status")) || Boolean.FALSE.equals(snapshot.get("aiPending"))
+        );
+        if ("PLAYING".equals(after.get("status"))) {
+            hub.resign(gameId, user);
+        }
+
+        Map<String, Object> analysis = store.loadGameAnalysis(gameId);
+        assertEquals(endgameFen, analysis.get("initialFen"));
+        @SuppressWarnings("unchecked")
+        List<List<List<String>>> historyBoards = (List<List<List<String>>>) analysis.get("historyBoards");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> moves = (List<Map<String, Object>>) analysis.get("moves");
+        assertEquals(moves.size() + 1, historyBoards.size());
+        assertEquals(3, countNonEmptyCells(historyBoards.get(0)));
+        assertEquals(analysis.get("board"), historyBoards.get(historyBoards.size() - 1));
+    }
+
+    @Test
+    void legacyEndgameRecordWithoutInitialFenDoesNotShow32PieceOpeningBoard() throws Exception {
+        OnlineStore store = newStore();
+        String gameId = "legacy-endgame-1";
+        List<List<String>> fourPieceBoard = new java.util.ArrayList<List<String>>();
+        for (int r = 0; r < 10; r++) {
+            List<String> row = new java.util.ArrayList<String>();
+            for (int c = 0; c < 9; c++) {
+                row.add("");
+            }
+            fourPieceBoard.add(row);
+        }
+        fourPieceBoard.get(0).set(4, "将");
+        fourPieceBoard.get(8).set(3, "車");
+        fourPieceBoard.get(9).set(1, "馬");
+        fourPieceBoard.get(9).set(4, "帥");
+
+        Map<String, Object> snapshot = new java.util.LinkedHashMap<String, Object>();
+        snapshot.put("gameType", "XIANGQI");
+        snapshot.put("isTraining", true);
+        snapshot.put("opponentType", "AI");
+        snapshot.put("aiEngine", "builtin");
+        snapshot.put("difficulty", "EASY");
+        snapshot.put("status", "FINISHED");
+        snapshot.put("currentTurn", "");
+        snapshot.put("winnerSide", "RED");
+        snapshot.put("resultText", "绝杀");
+        snapshot.put("board", fourPieceBoard);
+        snapshot.put("initialFen", "");
+        snapshot.put("moveCount", 1);
+        snapshot.put("terminationReason", "CHECKMATE");
+        snapshot.put("players", Map.of(
+            "first", Map.of("id", "u1", "username", "u1", "side", "RED"),
+            "second", Map.of("id", "ai-xiangqi", "username", "AI", "side", "BLACK")
+        ));
+        store.createGameRecord(gameId, "", false, snapshot);
+
+        Map<String, Object> analysis = store.loadGameAnalysis(gameId);
+        @SuppressWarnings("unchecked")
+        List<List<List<String>>> historyBoards = (List<List<List<String>>>) analysis.get("historyBoards");
+        assertEquals(1, historyBoards.size());
+        assertEquals(4, countNonEmptyCells(historyBoards.get(0)));
+        assertEquals(fourPieceBoard, historyBoards.get(0));
+    }
+
+    private int countNonEmptyCells(List<List<String>> board) {
+        int count = 0;
+        for (List<String> row : board) {
+            for (String cell : row) {
+                if (cell != null && !cell.isEmpty()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     private String startXiangqiGame(OnlineRoomHub hub, AuthUser host, AuthUser guest) {
         return startXiangqiGame(hub, host, guest, false);
     }

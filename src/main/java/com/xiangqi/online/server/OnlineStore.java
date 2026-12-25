@@ -3,15 +3,18 @@ package com.xiangqi.online.server;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.xiangqi.model.Board;
 import com.xiangqi.online.auth.AuthSessionRepository;
 import com.xiangqi.online.auth.AuthUser;
 import com.xiangqi.online.auth.UserRecord;
 import com.xiangqi.online.auth.UserRepository;
 import com.xiangqi.online.auth.UserSession;
 import com.xiangqi.online.game.GomokuMatch;
+import com.xiangqi.online.game.MatchEvent;
 import com.xiangqi.online.game.MatchPlayer;
 import com.xiangqi.online.game.PlayerSide;
 import com.xiangqi.online.game.XiangqiMatch;
+import com.xiangqi.online.practice.XiangqiFenParser;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -77,7 +80,7 @@ public final class OnlineStore {
     }
 
     public void createGameRecord(String gameId, String roomId, boolean publicGame, Map<String, Object> snapshot) {
-        String sql = "insert into games(id, room_id, is_public, game_type, is_training, opponent_type, ai_engine, difficulty, status, first_user_id, first_username, first_side, second_user_id, second_username, second_side, current_turn, winner_side, result_text, board_json, move_count, initial_time_seconds, first_remaining_seconds, second_remaining_seconds, termination_reason, created_at, started_at, finished_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "insert into games(id, room_id, is_public, game_type, is_training, opponent_type, ai_engine, difficulty, status, first_user_id, first_username, first_side, second_user_id, second_username, second_side, current_turn, winner_side, result_text, board_json, initial_fen, move_count, initial_time_seconds, first_remaining_seconds, second_remaining_seconds, termination_reason, created_at, started_at, finished_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (Connection connection = dataSource.getConnection(); PreparedStatement ps = connection.prepareStatement(sql)) {
             Map<String, Object> players = asMap(snapshot.get("players"));
             Map<String, Object> first = asMap(players.get("first"));
@@ -101,15 +104,16 @@ public final class OnlineStore {
             ps.setString(17, asString(snapshot.get("winnerSide")));
             ps.setString(18, asString(snapshot.get("resultText")));
             ps.setString(19, mapper.writeValueAsString(snapshot.get("board")));
-            ps.setInt(20, asInt(snapshot.get("moveCount")));
-            ps.setInt(21, asInt(snapshot.get("initialTimeSeconds")));
-            ps.setInt(22, asInt(snapshot.get("firstRemainingSeconds")));
-            ps.setInt(23, asInt(snapshot.get("secondRemainingSeconds")));
-            ps.setString(24, asString(snapshot.get("terminationReason")));
+            ps.setString(20, asString(snapshot.get("initialFen")));
+            ps.setInt(21, asInt(snapshot.get("moveCount")));
+            ps.setInt(22, asInt(snapshot.get("initialTimeSeconds")));
+            ps.setInt(23, asInt(snapshot.get("firstRemainingSeconds")));
+            ps.setInt(24, asInt(snapshot.get("secondRemainingSeconds")));
+            ps.setString(25, asString(snapshot.get("terminationReason")));
             Instant now = Instant.now();
-            ps.setTimestamp(25, Timestamp.from(now));
             ps.setTimestamp(26, Timestamp.from(now));
-            ps.setTimestamp(27, null);
+            ps.setTimestamp(27, Timestamp.from(now));
+            ps.setTimestamp(28, null);
             ps.executeUpdate();
         } catch (SQLException | IOException ex) {
             throw new IllegalStateException("failed to create game record", ex);
@@ -425,7 +429,7 @@ public final class OnlineStore {
     }
 
     public Map<String, Object> loadGameAnalysis(String gameId) {
-        String gameSql = "select id, room_id, game_type, is_training, opponent_type, ai_engine, difficulty, status, first_user_id, first_username, first_side, second_user_id, second_username, second_side, current_turn, winner_side, result_text, board_json, move_count, initial_time_seconds, first_remaining_seconds, second_remaining_seconds, termination_reason from games where id = ?";
+        String gameSql = "select id, room_id, game_type, is_training, opponent_type, ai_engine, difficulty, status, first_user_id, first_username, first_side, second_user_id, second_username, second_side, current_turn, winner_side, result_text, board_json, initial_fen, move_count, initial_time_seconds, first_remaining_seconds, second_remaining_seconds, termination_reason from games where id = ?";
         String moveSql = "select move_index, actor_user_id, side, notation, payload_json, created_at from game_moves where game_id = ? order by move_index asc";
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         try (Connection connection = dataSource.getConnection(); PreparedStatement gamePs = connection.prepareStatement(gameSql); PreparedStatement movePs = connection.prepareStatement(moveSql)) {
@@ -446,6 +450,7 @@ public final class OnlineStore {
                 result.put("winnerSide", rs.getString("winner_side"));
                 result.put("resultText", rs.getString("result_text"));
                 result.put("board", mapper.readValue(rs.getString("board_json"), new TypeReference<List<List<String>>>() { }));
+                result.put("initialFen", asString(rs.getString("initial_fen")));
                 result.put("moveCount", rs.getInt("move_count"));
                 result.put("initialTimeSeconds", rs.getInt("initial_time_seconds"));
                 result.put("firstRemainingSeconds", rs.getInt("first_remaining_seconds"));
@@ -1116,10 +1121,12 @@ public final class OnlineStore {
 
     private void attachReplayData(Map<String, Object> analysis) {
         String gameType = asString(analysis.get("gameType"));
+        String initialFen = asString(analysis.get("initialFen")).trim();
+        List<List<String>> storedBoard = castBoard(analysis.get("board"));
         List<Map<String, Object>> moves = castMoveList(analysis.get("moves"));
         List<List<List<String>>> historyBoards = "GOMOKU".equals(gameType)
             ? buildGomokuHistory(moves)
-            : buildXiangqiHistory(moves);
+            : buildXiangqiHistory(moves, initialFen, storedBoard);
         if (historyBoards.isEmpty()) {
             analysis.put("initialBoard", new ArrayList<List<String>>());
             analysis.put("historyBoards", new ArrayList<List<List<String>>>());
@@ -1129,17 +1136,37 @@ public final class OnlineStore {
         analysis.put("historyBoards", historyBoards);
     }
 
-    private List<List<List<String>>> buildXiangqiHistory(List<Map<String, Object>> moves) {
-        XiangqiMatch match = new XiangqiMatch(
-            new MatchPlayer("replay-red", "replay-red", PlayerSide.RED),
-            new MatchPlayer("replay-black", "replay-black", PlayerSide.BLACK)
-        );
+    private List<List<List<String>>> buildXiangqiHistory(List<Map<String, Object>> moves, String initialFen, List<List<String>> storedBoard) {
+        XiangqiMatch match;
+        if (!initialFen.isEmpty()) {
+            Board initialBoard = XiangqiFenParser.parse(initialFen);
+            match = new XiangqiMatch(
+                new MatchPlayer("replay-red", "replay-red", PlayerSide.RED),
+                new MatchPlayer("replay-black", "replay-black", PlayerSide.BLACK),
+                initialBoard
+            );
+        } else {
+            match = new XiangqiMatch(
+                new MatchPlayer("replay-red", "replay-red", PlayerSide.RED),
+                new MatchPlayer("replay-black", "replay-black", PlayerSide.BLACK)
+            );
+        }
         List<List<List<String>>> boards = new ArrayList<List<List<String>>>();
         boards.add(toBoardList(match.board()));
+        boolean allAccepted = true;
         for (Map<String, Object> move : moves) {
             String actor = "RED".equals(asString(move.get("side"))) ? "replay-red" : "replay-black";
-            match.applyMove(actor, asMap(move.get("payload")));
+            MatchEvent event = match.applyMove(actor, asMap(move.get("payload")));
+            if (!event.accepted()) {
+                allAccepted = false;
+            }
             boards.add(toBoardList(match.board()));
+        }
+        if (initialFen.isEmpty() && storedBoard != null && !storedBoard.isEmpty()
+            && (!allAccepted || !boards.get(boards.size() - 1).equals(storedBoard))) {
+            List<List<List<String>>> fallback = new ArrayList<List<List<String>>>();
+            fallback.add(storedBoard);
+            return fallback;
         }
         return boards;
     }
@@ -1169,6 +1196,14 @@ public final class OnlineStore {
             rows.add(cells);
         }
         return rows;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<List<String>> castBoard(Object value) {
+        if (value instanceof List) {
+            return (List<List<String>>) value;
+        }
+        return new ArrayList<List<String>>();
     }
 
     @SuppressWarnings("unchecked")

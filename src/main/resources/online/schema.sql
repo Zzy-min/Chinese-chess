@@ -32,6 +32,7 @@ create table if not exists games (
   winner_side varchar(16),
   result_text varchar(255),
   board_json text not null,
+  initial_fen varchar(255) not null default '',
   move_count int not null default 0,
   initial_time_seconds int not null default 0,
   first_remaining_seconds int not null default 0,
@@ -79,6 +80,7 @@ alter table games add column if not exists opponent_type varchar(32) not null de
 alter table games add column if not exists ai_engine varchar(64);
 alter table games add column if not exists difficulty varchar(16);
 alter table games add column if not exists is_public boolean not null default false;
+alter table games add column if not exists initial_fen varchar(255) not null default '';
 
 alter table learn_progress add column if not exists updated_at timestamp not null default current_timestamp;
 alter table user_preferences add column if not exists sound_enabled boolean not null default true;

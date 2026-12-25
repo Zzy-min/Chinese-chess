@@ -2984,7 +2984,7 @@ function renderAnalysis(gameId) {
           </div>
           <div class="boardRailNote">
             <div>当前步数 <strong>${step}/${Math.max(0, boards.length - 1)}</strong></div>
-            <div>${move ? `${escapeHtml(move.side)} · ${escapeHtml(formatMoveNotation(move, analysis.gameType))}` : '开局局面'}</div>
+            <div>${move ? `${escapeHtml(move.side)} · ${escapeHtml(formatMoveNotation(move, analysis.gameType))}` : (analysis.initialFen ? '残局初始局面' : '开局局面')}</div>
           </div>
         </aside>
         <section class="boardWrap boardPane boardPane--analysis boardStage">
@@ -2994,7 +2994,7 @@ function renderAnalysis(gameId) {
             <span class="pill">${analysis.status}</span>
             <span class="pill">步数 ${step}/${Math.max(0, boards.length - 1)}</span>
           </div>
-          <div class="status">${summaryText}${move ? ` · ${move.side} ${formatMoveNotation(move, analysis.gameType)}` : step === 0 ? ' · 开局局面' : ''}</div>
+          <div class="status">${summaryText}${move ? ` · ${move.side} ${formatMoveNotation(move, analysis.gameType)}` : step === 0 ? (analysis.initialFen ? ' · 残局初始局面' : ' · 开局局面') : ''}</div>
           <div class="boardHost" data-analysis-board-host>${renderAnalysisBoardByGameType(analysis.gameType, board, marker)}</div>
           
           <!-- 底部播放跳转控制的 DOM 重绘 -->
